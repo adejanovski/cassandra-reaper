@@ -24,8 +24,9 @@ func TestRealClock_Now(t *testing.T) {
 
 func TestFakeClock_NowReturnsStart(t *testing.T) {
 	c := NewFakeClock(t0)
-	if !c.Now().Equal(t0) || !c.Now().Equal(t0) {
-		t.Fatal("Now() must return start until moved")
+	first, second := c.Now(), c.Now()
+	if !first.Equal(t0) || !second.Equal(t0) {
+		t.Fatalf("Now() = %v then %v, want %v both times", first, second, t0)
 	}
 }
 
