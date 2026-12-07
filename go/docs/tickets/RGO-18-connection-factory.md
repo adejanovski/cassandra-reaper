@@ -1,0 +1,33 @@
+# RGO-18: Connection factory and host connection counters
+
+**Estimate:** 1.5d · **Depends on:** RGO-14, RGO-16, RGO-17 · **Spec:** Architecture → Management API client, TLS
+
+## Scope
+`internal/management/httpproxy/factory.go`, porting the non-TLS parts of
+`management/http/HttpManagementConnectionFactory.java` and `management/HostConnectionCounters.java`.
+Mirror `IManagementConnectionFactory` as a Go interface so the test harness (RGO-20) can swap it.
+
+- `connectAny(nodes)`: shuffle the nodes. Loop twice: the first pass tries only nodes with
+  `successfulConnections >= 0`, the second tries all. On success, increment the counter and, if
+  it is above 0, add the node's DC to `accessibleDatacenters`. On failure, decrement and log
+  `Unreachable host`. If nothing connects: error `no host could be reached through HTTP`.
+  Keep this algorithm exactly. It decides which coordinator gets picked.
+- `connectImpl(node)`: build or reuse an `HttpCassandraManagementProxy` per host. Copy the
+  caching key, the Management API port (`REAPER_HTTP_MANAGEMENT_PORT`), the scheme (https when
+  a keystore or truststore is configured), base path, timeouts, and per-cluster TLS lookup (RGO-14).
+  Rebuild cached clients when the TLS store changes (`tlsstore.OnChange`).
+- Owns the shared job-status poller (RGO-16) and its interval. Copy the Java value.
+- `getAccessibleDatacenters()`.
+- `HostConnectionCounters`: per-host successful-connection counters, plus the Dropwizard counter
+  `io.cassandrareaper.management.ICassandraManagementProxy.connections.<host with '.'→'x', non-alnum removed>`.
+  Register it through the metrics package (RGO-41). Until RGO-41 lands, use a stub registry interface.
+- Gauge `io.cassandrareaper.management.http.HttpManagementConnectionFactory.openHttpManagementConnections`.
+
+## Tests
+- Table tests for `connectAny` with a fake `connectImpl`: the shuffle is seeded, and the
+  unreachable-first and all-unreachable cases behave as expected.
+- The TLS-change test sees clients rebuilt.
+
+## Acceptance criteria
+- Connection selection matches Java for the same counter state.
+- Metric names are registered as listed.

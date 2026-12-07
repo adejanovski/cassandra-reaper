@@ -1,0 +1,33 @@
+# RGO-45: Contract suite harness (Java vs Go)
+
+**Estimate:** 2d · **Depends on:** RGO-43 · **Spec:** Verification → Contract suite
+
+## Scope
+`go/contract/`: a Go test package, behind the build tag `contract`, run by a separate CI job.
+1. **Environment.** `docker compose` (or testcontainers-go, test-only dependency) with:
+   - one Cassandra node with the Management API (`k8ssandra/cass-management-api`, pinned to a
+     version Java Reaper supports), two if replica-dependent cases need it
+   - Java Reaper: the current release image, `REAPER_STORAGE_TYPE=memory`,
+     `REAPER_HTTP_MANAGEMENT_ENABLE=true`, auth on, fixed `JWT_SECRET`, fresh storage dir
+   - Go Reaper: the RGO-44 image, same env, fresh storage dir
+   Wait for both `/ping` → 204 and for Cassandra to be up.
+2. **Runner.** A case is `{name, setup []Request, request Request, compare CompareOpts}`. Each
+   case runs against both servers, in the same order, from the same starting state, and
+   compares:
+   - status code: exact
+   - selected headers: `Content-Type`, `Location` (path only), CORS headers
+   - body: JSON-equal after normalisation. Replace UUIDs, timestamps, durations, ETAs, tokens,
+     and `last_event` with placeholders, and sort arrays declared unordered in `CompareOpts`.
+     Plain-text bodies: exact, unless the case says otherwise.
+   Variables captured from one response (e.g. a run `id`) feed later requests, per server.
+3. **Report.** On mismatch, print a unified diff of the normalised bodies. Write
+   `contract-report.json` as a CI artifact.
+4. **Data-compat round trip** (from RGO-12): a CI step where Go writes to a copy of the fixture
+   DB and Java Reaper starts on it and serves `GET /cluster` and `GET /repair_schedule` with no error.
+5. A few smoke cases to prove the harness works: `HEAD /ping`, `POST /login`, `GET /cluster`
+   (empty), and `GET /snapshot/x` (Java 2xx or 4xx vs Go 404 is an *expected* difference: support an
+   `ExpectDifferent` flag listing the dropped endpoints).
+
+## Acceptance criteria
+- `make contract` runs locally with Docker and in CI (nightly plus on PRs touching `go/internal/api/**`).
+- The smoke cases pass.

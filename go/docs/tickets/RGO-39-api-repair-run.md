@@ -1,0 +1,34 @@
+# RGO-39: Repair run endpoints
+
+**Estimate:** 2d · **Depends on:** RGO-30, RGO-36, RGO-37 · **Spec:** REST API scope (Repair runs); Must-not-break list
+
+## Scope
+`internal/api/repair_run.go`, porting `resources/RepairRunResource.java` (973 lines):
+
+| Method and path | Params | Roles |
+|---|---|---|
+| `POST /repair_run` | query: `clusterName`, `keyspace`, `tables`, `owner`, `cause`, `segmentCountPerNode`, `repairParallelism`, `intensity`, `incrementalRepair`, `subrangeIncrementalRepair`, `nodes`, `datacenters`, `blacklistedTables`, `repairThreadCount`, `force`, `timeout` | operator. **201** with the `RepairRunStatus` body (`id` used by reaper-client-go) and a `Location` header |
+| `GET /repair_run` | `state`, `cluster_name`, `keyspace_name`, `limit` | user, operator |
+| `GET /repair_run/{id}` | | user, operator |
+| `GET /repair_run/cluster/{clusterName}` | `limit` | user, operator |
+| `PUT /repair_run/{id}/state/{state}` | | operator. RUNNING / PAUSED / ABORTED transitions through RepairManager; the 304 / 405 / 409 codes as Java |
+| `PUT /repair_run/{id}/intensity/{intensity}` | | operator. Only when PAUSED (check) |
+| `GET /repair_run/{id}/segments` | | user, operator |
+| `POST /repair_run/{id}/segments/abort/{segment_id}` | | operator |
+| `DELETE /repair_run/{id}` | `owner` | operator. **202** (reaper-client-go); refuses running runs; owner check |
+| `POST /repair_run/purge` | | operator. **Plain-text integer** body (reaper-client-go parses it) |
+
+Port all the validation in `addRepairRun`: missing params; parallelism parsing (and the forced
+switch to PARALLEL for incremental); intensity in (0,1]; incremental version checks; `force`
+semantics for conflicting units; and the `checkRequiredParameters` messages. Port the state
+machine helpers (`isPausing`, `isStarting`, `isResuming`, `isAborting`, or whatever they are
+called) and their status codes.
+
+An invalid UUID in the path: Jersey returns 404 for `UUID` path params that don't parse. Match that.
+
+## Tests
+Port `resources/RepairRunResourceTest.java`.
+
+## Acceptance criteria
+- Ported tests pass.
+- Every row in the table has a Go test for its success code and at least one error code.

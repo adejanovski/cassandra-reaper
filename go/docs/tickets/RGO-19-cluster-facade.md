@@ -1,0 +1,39 @@
+# RGO-19: ClusterFacade
+
+**Estimate:** 2d · **Depends on:** RGO-11, RGO-18 · **Spec:** Architecture → Repair engine ("the `ClusterFacade` logic they depend on")
+
+## Scope
+`internal/management/cluster_facade.go`, porting `management/ClusterFacade.java` (990 lines)
+**minus** the JMX, snapshot, compaction-trigger, tpstats, dropped, latency, and diag parts.
+
+Keep, with the same logic:
+- `create(context)`, `clearCaches()` and the caches inside (check the Caffeine/Guava cache
+  configs: expiry, max size, keys). Use a small hand-written TTL cache. Do not add a dependency.
+- `connectToManagementMechanism`, `connect(cluster[, endpoints])`, `connect(node[, endpoints])`.
+  These pick the endpoints from cluster seed hosts or the known live nodes, using
+  `enableDynamicSeedList`.
+- `getClusterName(cluster|node)`, `getPartitioner`, `getLiveNodes(cluster[, endpoints])`,
+  `getNodesStatus`, `getCassandraVersion(cluster[, endpoints])`, `getTokens`,
+  `getRangeToEndpointMap(cluster, keyspace)`, `getTablesForKeyspace`, `listTablesByKeyspace`,
+  `getKeyspaces`, `getEndpointToHostId`
+- `tokenRangeToEndpoint(cluster, keyspace, segment)`: replica lookup for a segment, including the
+  multi-range rules.
+- `getRangesForLocalEndpoint`, `getDatacenter(cluster, endpoint)`, `getDatacenter(node)`,
+  `getLocalEndpoint(node)`, `getTokensByNode(cluster)`
+- `listActiveCompactions(node)` / `listCompactionStatsDirect(node)`, **only if** the engine
+  needs them. RepairRunner's `getNodeMetrics` reads pending compactions. Trace what it calls, and
+  keep only that path.
+- `nodeIsDirectlyAccessible(nodeDc, node)`: the `LOCAL` datacenter-availability rule.
+- `collectPercentRepairedMetrics(node, keyspace)` → metrics proxy (RGO-17), used by Heart.
+- `parseCompactionStats(json)` if a kept path uses it.
+
+Map Java's checked exceptions (`ReaperException`, `InterruptedException`) to Go errors, with
+`context.Context` cancellation standing in for interrupts.
+
+## Tests
+Port `src/server/src/test/java/io/cassandrareaper/management/ClusterFacadeTest.java`. Skip the
+cases that cover dropped features, with `t.Skip("dropped: ...")`.
+
+## Acceptance criteria
+- Ported cases pass.
+- The PR lists every public Java method with "ported", or "dropped (reason)".

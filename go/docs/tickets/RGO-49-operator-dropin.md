@@ -1,0 +1,32 @@
+# RGO-49: k8ssandra-operator drop-in test
+
+**Estimate:** 2d · **Depends on:** RGO-44 · **Spec:** Goal 1, Anti-goal "Requiring an operator change to deploy"
+
+## Scope
+1. A `kind` cluster with cert-manager and the k8ssandra-operator release that's current at the
+   time of the port (pin it). Deploy a `K8ssandraCluster` with 1 DC × 3 nodes and Reaper enabled,
+   using the operator's defaults (HTTP management on, local storage). If the operator's
+   defaults still use Cassandra storage for Reaper, set `storageType: local` (the documented
+   option) and record that drop-in requires local storage, as the spec's deployment scope says.
+2. **Swap only the image** to the Go image (`spec.reaper.containerImage`) and change nothing else.
+3. Check:
+   - the Reaper pod becomes Ready (probes pass, which validates RGO-35's health and ping paths)
+   - the operator registers the cluster through `reaper-client-go` and its Reaper status
+     conditions go healthy
+   - auto-scheduling (if the operator enables it) creates schedules
+   - a repair triggered through the operator path, or via the REST API, completes
+   - the operator's `ReaperSecret`/JWT handling works: UI login with the operator-generated
+     credentials
+   - the operator's management-API TLS (if enabled in the chosen config) works with the mounted
+     keystores (RGO-14)
+4. **Upgrade path:** start with the Java image using local storage, create a schedule and complete
+   a run, swap to the Go image, and check the schedule, the run history, and the cluster are all
+   there. Then **roll back** to the Java image and check the same.
+5. Write `go/docs/operator-dropin.md` listing the env vars the operator set (dump them from the
+   pod spec), each with its Go handling (supported, ignored with warning, refused), and the
+   scripts to reproduce the test.
+
+## Acceptance criteria
+- All checks pass with no operator change.
+- Any env var the operator sets that Go refuses is a blocker. Fix it in RGO-02/RGO-03 before closing.
+- Upgrade and rollback both preserve data.
