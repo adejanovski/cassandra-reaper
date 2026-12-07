@@ -35,3 +35,7 @@ the Java server), or to the workflow file itself.
 The work is split into tickets. Read [docs/tickets/README.md](docs/tickets/README.md) first. It sets
 out the package layout, the porting rules, the allowed dependencies and the definition of done, and
 it indexes every ticket.
+
+`go-rewrite` is the integration branch. Branch each ticket off it as `rgo-NN-<short-name>` and open
+the PR against `go-rewrite`, not `master`. The details are in the tickets README under "Branching
+and integration".

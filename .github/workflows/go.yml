@@ -18,6 +18,7 @@ on:
   push:
     branches:
       - master
+      - go-rewrite
     paths:
       - 'go/**'
       - 'src/server/src/main/resources/db/sqlite/**'

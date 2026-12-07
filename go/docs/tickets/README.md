@@ -71,6 +71,30 @@ Run the Java tests for reference: `mvn -pl src/server test -Dtest=SegmentRunnerT
 - Acceptance criteria of the ticket met and demonstrated by tests.
 - No new dependency outside the allowed list without justification.
 - PR description lists every intentional deviation from Java (should usually be "none").
+- The PR is merged into `go-rewrite`, not `master` (see below).
+
+### Branching and integration
+
+`go-rewrite` is the integration branch for the whole rewrite. Nothing in this ticket set targets
+`master` directly.
+
+- **Branch off `go-rewrite`.** Name the branch after the ticket: `rgo-NN-<short-name>`, for
+  example `rgo-04-core-model`. Do not branch from `master`, and do not commit tickets directly on
+  `go-rewrite`.
+- **One ticket per branch and per PR.** The PR targets `go-rewrite` and must have a green `Go` CI
+  job before merge. Tickets on independent tracks (see "Parallel tracks") can be in flight at the
+  same time, each in its own branch or git worktree.
+- **Depending on an unmerged ticket.** Wait for it to merge into `go-rewrite` and branch from
+  there. If you can't wait, branch from the dependency's branch and retarget the PR to
+  `go-rewrite` once the dependency merges.
+- **Keeping up with Java.** Merge `master` into `go-rewrite` from time to time, and always after a
+  change under `src/server/src/main/resources/db/sqlite/`, because the Go storage embeds those
+  migrations.
+- **Landing the rewrite.** `go-rewrite` is merged into `master` only once the contract suite
+  (RGO-45 to RGO-47) passes against the Go server.
+- **Remotes.** `thelastpickle/cassandra-reaper` is the upstream. Development may happen on a
+  personal copy of the repository that holds `go-rewrite` too; keep its `master` in step with
+  upstream (`git fetch origin && git push <fork> origin/master:master`).
 
 ## Open decisions that affect tickets
 
