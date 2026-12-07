@@ -1,0 +1,35 @@
+# RGO-38: Cluster, node tokens, datacenterAvailability endpoints
+
+**Estimate:** 2d · **Depends on:** RGO-19, RGO-21, RGO-36, RGO-37 · **Spec:** REST API scope (Clusters, Misc)
+
+## Scope
+`internal/api/cluster.go`, porting `resources/ClusterResource.java` (548 lines), and
+`internal/api/reaper.go` for `ReaperResource` and the tokens endpoint of `NodeStatsResource`.
+
+| Method and path | Params | Roles | Notes |
+|---|---|---|---|
+| `GET /cluster` | `seedHost` (query, optional) | user, operator | list of cluster names, filtered by seed host |
+| `GET /cluster/{cluster_name}` | `limit` (query) | user, operator | `ClusterStatus` with `nodes_status`; `limit` applies to runs |
+| `GET /cluster/{cluster_name}/tables` | | user, operator | map keyspace → tables |
+| `POST /cluster` | `seedHost`, `jmxPort` (query) | operator | `jmxPort` accepted and ignored |
+| `POST /cluster/auth` | form: `seedHost`, `jmxPort`, `jmxUsername`, `jmxPassword` | operator | JMX fields accepted and ignored. Keep the endpoint: the UI posts here |
+| `PUT /cluster/{cluster_name}` | `seedHost`, `jmxPort` (query) | operator | **must return 200/201/204 as Java does** (reaper-client-go) |
+| `PUT /cluster/auth/{cluster_name}` | form, as above | operator | |
+| `DELETE /cluster/{cluster_name}` | `force` (query) | operator | **202** on success (reaper-client-go). Refuses while schedules or runs exist unless `force`; copy the messages |
+| `GET /reaper/datacenterAvailability` | | user, operator | `{"datacenterAvailability": "ALL"}`; check the exact shape in `ReaperResource` |
+| `GET /node/tokens/{clusterName}/{host}` | | user, operator | token list for a node via `ClusterFacade.getTokensByNode` |
+
+Logic to port from `ClusterResource`: seed-host parsing (comma-separated, `host:port`?), cluster
+name discovery and symbolic-name conversion, `findClusterWithSeedHost`, the add-or-update
+flow (updating seeds of an existing cluster, `enableDynamicSeedList`), the
+`Location` header on 201, and every status code and message (400 missing seed host, 403/409 on
+conflicts, 404 unknown cluster, 500 unreachable). Drop the `Cryptograph` use: it only encrypts
+JMX passwords.
+
+## Tests
+Port `resources/ClusterResourceTest.java` and `resources/ReaperResourceTest.java`. Use the fake
+connection factory.
+
+## Acceptance criteria
+- Ported tests pass.
+- Status codes and bodies match the table and Java for every error path in the test file.

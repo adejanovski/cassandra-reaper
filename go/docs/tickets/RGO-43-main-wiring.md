@@ -1,0 +1,45 @@
+# RGO-43: `main`, wiring, startup order, shutdown, subcommands
+
+**Estimate:** 1.5d · **Depends on:** RGO-03, RGO-33, RGO-34, RGO-38, RGO-39, RGO-40, RGO-41, RGO-42 · **Spec:** "Builder's call" subcommands; Architecture
+
+## Scope
+`cmd/reaper/main.go`.
+1. **Subcommands** (the image's `entrypoint.sh` contract; pod specs pass these as args):
+   - no argument, or `cassandra-reaper` (the image's `CMD` today; the operator may pass it
+     explicitly, so check): run the server.
+   - `schema-migration`: load config, run guards, `storage.Migrate`, exit 0.
+   - `register-clusters <seeds> <reaperHost> [reaperPort=8080]`: same behavior as
+     `entrypoint.sh`. For each `host:port` in the comma-separated seeds: wait for the Reaper port
+     and then the seed port (TCP dial, retry every 20s, logging as the script does), log in with
+     `REAPER_AUTH_USER`/`REAPER_AUTH_PASSWORD` (default `admin`/`admin`), then `POST /cluster`
+     with `seedHost` and `jmxPort=<port>`, as `spreaper add-cluster` does. Read
+     `src/packaging/bin/spreaper` for the exact request. Exit 0.
+   - anything else: Java's script does `exec "$@"`. Go can't exec arbitrary commands in a
+     distroless image, so print usage and exit 2. Note it in the release notes.
+2. **Startup order** (mirror `ReaperApplication.run`):
+   config + guards → logging → storage open + migrate → metrics registry → management connection
+   factory (job poller) → RepairManager → HTTP handlers + auth → (Java sleeps 1s here; skip it)
+   → SchedulingManager.start → AutoSchedulingManager.start if enabled → periodic tasks:
+   - repair-manager resume loop: Java runs it only when distributed. **Drop it**, and comment why.
+   - heartbeat: fixed rate 10s, initial 0 (RGO-34)
+   - `repairManager.resumeRunningRepairRuns()` once
+   - purge: fixed delay 1h, initial 0 (RGO-34)
+   - `RepairScheduleService` metric registration for existing schedules
+   → start the HTTP servers → log `Reaper is ready to get things done!`. Keep this exact
+   line: tests and humans grep for it.
+   Decide whether the HTTP servers start before or after resume (Java's Jetty starts after
+   `run()` returns, so after). Keep Java's order.
+3. **Shutdown** on SIGTERM / SIGINT: stop accepting HTTP; stop the schedulers; `repairManager.close()`
+   (cancels runners, waits with a timeout); close the job poller; close storage. Finish within
+   k8s' default 30s grace period. Don't mark running segments as failed on shutdown unless Java
+   does.
+
+## Tests
+- Integration test: start the binary in-process with a temp storage dir and a fake connection
+  factory. `/ping` returns 204. SIGTERM exits 0 within 5s.
+- `schema-migration` on an empty dir creates `reaper.db` at version 1.
+- `register-clusters` against an `httptest` Reaper and a listening fake seed port makes the
+  expected login and add-cluster calls.
+
+## Acceptance criteria
+- Tests pass. The startup log prints the effective config, with secrets redacted.
