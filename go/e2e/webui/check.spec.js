@@ -269,7 +269,8 @@ async function main() {
     check('segments sort, filter and details with exact token ranges', false, `${segDetail}: ${e.message.split('\n')[0]}`);
   }
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.querySelector('dialog.segments-dialog'), null, { timeout: 5000 }).catch(() => {});
+  // A locator wait, not waitForFunction: that one compiles its predicate in the page, which the CSP refuses.
+  await page.locator('dialog.segments-dialog').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
   const closedHash = new URL(page.url()).hash;
   check('closing the segments modal returns to the run list', /^#\/repairs(\?|$)/.test(closedHash)
     && (await page.locator('dialog.segments-dialog').count()) === 0 && (await page.locator('table.runs').count()) > 0, closedHash);
